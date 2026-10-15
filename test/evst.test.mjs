@@ -38,26 +38,43 @@ it('recognizes fluent handlers and task subscriptions with alias and namespace i
   ).toBe(2);
 });
 
-it('recognizes named state handlers and task.handle collections', () => {
-  const source = `
+it.each(['subscribe', 'handle'])(
+  'recognizes named state handlers and task.%s collections',
+  (method) => {
+    const source = `
     import { state, task } from '@evst/ngrx';
-    const books = state('books', { loading: false }).handle(on => ({
+    const books = state('books', { loading: false }).${method}(on => ({
       beginLoading: on(Events.entered, state => ({ ...state, loading: true })),
       finishLoading: on(Events.loaded, Events.failed, state => ({ ...state, loading: false })),
     }));
-    const jobs = task.handle(on => ({
+    const jobs = task.${method}(on => ({
       load: on(Events.entered, pipe => pipe()),
     }));
   `;
 
-  const registrations = createClassifier('/state.ts', source).registrations;
+    const registrations = createClassifier('/state.ts', source).registrations;
 
-  expect(registrations.map((x) => [x.kind, x.name, source.slice(x.start, x.end)])).toEqual([
-    ['Reducer', 'beginLoading', 'entered'],
-    ['Reducer', 'finishLoading', 'loaded'],
-    ['Reducer', 'finishLoading', 'failed'],
-    ['Effect', 'load', 'entered'],
-  ]);
+    expect(registrations.map((x) => [x.kind, x.name, source.slice(x.start, x.end)])).toEqual([
+      ['Reducer', 'beginLoading', 'entered'],
+      ['Reducer', 'finishLoading', 'loaded'],
+      ['Reducer', 'finishLoading', 'failed'],
+      ['Effect', 'load', 'entered'],
+    ]);
+  },
+);
+
+it('ignores unrelated subscriptions and shadowed EVST factories', () => {
+  const source = `
+    import { state, task } from '@evst/ngrx';
+    const unrelated = source$.subscribe(on => ({ ignored: on(Events.entered, s => s) }));
+    const other = otherTask.subscribe(on => ({ ignored: on(Events.entered, pipe => pipe()) }));
+    function shadow(state, task) {
+      state('fake', {}).subscribe(on => ({ ignored: on(Events.entered, s => s) }));
+      task.subscribe(on => ({ ignored: on(Events.entered, pipe => pipe()) }));
+    }
+  `;
+
+  expect(createClassifier('/state.ts', source).registrations).toEqual([]);
 });
 
 it('follows aliased and block-bodied EVST handler builders', () => {
@@ -67,9 +84,9 @@ it('follows aliased and block-bodied EVST handler builders', () => {
       const handlers = { begin: on(Events.entered, state => state) };
       return { ...handlers, finish: on(Events.loaded, state => state) };
     };
-    const books = state('books', {}).handle(buildStateHandlers);
+    const books = state('books', {}).subscribe(buildStateHandlers);
     const buildTasks = on => ({ load: on(Events.entered, pipe => pipe()) });
-    const jobs = task.handle(buildTasks);
+    const jobs = task.subscribe(buildTasks);
   `;
 
   const registrations = createClassifier('/state.ts', source).registrations;
@@ -214,7 +231,7 @@ it('traces extra EVST views and named state handlers', () => {
     import { state, view } from '@evst/ngrx';
     const books = state('books', { ids: [] })
       .extraViews(({ ids }) => ({ collection: view(ids, value => value) }))
-      .handle(on => ({ storeBooks: on(Events.loaded, (current, { ids }) => ({ ...current, ids })) }));
+      .subscribe(on => ({ storeBooks: on(Events.loaded, (current, { ids }) => ({ ...current, ids })) }));
     books.views.collection.signal();
   `;
 
@@ -239,7 +256,7 @@ it('traces block-bodied and spread named state handlers', () => {
     };
     const books = state('books', { ids: [] })
       .extraViews(({ ids }) => ({ collection: view(ids, value => value) }))
-      .handle(buildHandlers);
+      .subscribe(buildHandlers);
     books.views.collection.signal();
   `;
 

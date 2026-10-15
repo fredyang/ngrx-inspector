@@ -107,29 +107,30 @@ Both input branches pass through `selectBookEntitiesState`. The inspection lists
 NgRx Inspector also recognizes `@evst/ngrx`:
 
 - Inspect an event creator, including the event name before `.publish()`, to find
-  publish sites, named `state(...).handle(...)` handlers, and `task.handle()`
+  publish sites, named `state(...).subscribe(...)` handlers, and `task.subscribe()`
   listeners.
 - Follow recognized task output events, including success and failure branches.
+- Inspect older EVST projects using `.handle()` and the `tasks()` alias.
 - Inspect generated `state.views` fields, derived `.extraViews()` views, and
   standalone `view()` selectors to trace state dependencies and fluent handlers.
   Exported view aliases such as `booksViews = booksState.views` are supported.
 
 ### Naming EVST handlers
 
-The property key in a `state(...).handle()` or `task.handle()` definition is a
+The property key in a `state(...).subscribe()` or `task.subscribe()` definition is a
 descriptive label for that handler. It does not register an event name or change
 which events the handler receives. The event arguments passed to `on(...)`
 determine that relationship.
 
 ```ts
-const booksState = state('books', initialState).handle((on) => ({
+const booksState = state('books', initialState).subscribe((on) => ({
   markBooksLoaded: on(fromBooksApi.loaded, (current, { books }) => ({
     ...current,
     books,
   })),
 }));
 
-const booksTasks = task.handle((on) => ({
+const booksTasks = task.subscribe((on) => ({
   loadBooks: on(fromBooksPage.entered, (pipe) => pipe(/* operators */)),
 }));
 ```

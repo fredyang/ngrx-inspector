@@ -99,7 +99,9 @@ function sugarAnalysis(checker) {
 
     if (
       !ts.isPropertyAccessExpression(callee) ||
-      !['on', 'handle', 'extraViews', 'withViews', 'withTasks'].includes(callee.name.text)
+      !['on', 'subscribe', 'handle', 'extraViews', 'withViews', 'withTasks'].includes(
+        callee.name.text,
+      )
     ) {
       return;
     }
@@ -192,7 +194,7 @@ function sugarAnalysis(checker) {
       stateCollections,
       (node) =>
         ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === 'handle' &&
+        ['subscribe', 'handle'].includes(node.expression.name.text) &&
         value(node.arguments[0]) === factory &&
         !!stateChain(node),
     );
@@ -237,7 +239,7 @@ function sugarAnalysis(checker) {
     return (
       isApi(node.expression, 'tasks') ||
       (ts.isPropertyAccessExpression(node.expression) &&
-        node.expression.name.text === 'handle' &&
+        ['subscribe', 'handle'].includes(node.expression.name.text) &&
         isApi(node.expression.expression, 'task'))
     );
   }
@@ -255,13 +257,13 @@ function sugarAnalysis(checker) {
     }
 
     const build = parameter.parent;
-    const handle = stateCollection(build);
+    const collection = stateCollection(build);
 
     if (
       (!ts.isArrowFunction(build) && !ts.isFunctionExpression(build)) ||
       build.parameters[0] !== parameter ||
-      !handle ||
-      !stateChain(handle)
+      !collection ||
+      !stateChain(collection)
     ) {
       return;
     }
@@ -285,7 +287,7 @@ function sugarAnalysis(checker) {
         return [step];
       }
 
-      return step.expression.name.text === 'handle'
+      return ['subscribe', 'handle'].includes(step.expression.name.text)
         ? objectValues(returned(step.arguments[0])).filter(
             (handler) => ts.isCallExpression(handler) && !!stateHandlerInfo(handler),
           )
