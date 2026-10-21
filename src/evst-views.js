@@ -117,7 +117,7 @@ function sugarViews(sugar, sourceFiles) {
     views = new Map(views);
 
     for (const step of chain.steps) {
-      if (!['extraViews', 'withViews'].includes(step.expression.name.text)) {
+      if (step.expression.name.text !== 'view') {
         continue;
       }
 

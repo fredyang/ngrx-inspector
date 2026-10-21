@@ -1,5 +1,5 @@
 const ts = require('typescript');
-const storePackages = new Set(['@evst/ngrx']);
+const storePackage = '@evst/ngrx-store';
 
 function unwrap(node) {
   while (
@@ -71,12 +71,12 @@ function sugarAnalysis(checker) {
     if (decl && ts.isImportSpecifier(decl) && ts.isIdentifier(node)) {
       return (
         (decl.propertyName || decl.name).text === name &&
-        storePackages.has(decl.parent.parent.parent.moduleSpecifier.text)
+        decl.parent.parent.parent.moduleSpecifier.text === storePackage
       );
     }
 
     if (decl && ts.isNamespaceImport(decl) && ts.isPropertyAccessExpression(node)) {
-      return node.name.text === name && storePackages.has(decl.parent.parent.moduleSpecifier.text);
+      return node.name.text === name && decl.parent.parent.moduleSpecifier.text === storePackage;
     }
 
     return false;
@@ -91,7 +91,7 @@ function sugarAnalysis(checker) {
 
     const branch = new Set(seen).add(node);
 
-    if (isApi(node.expression, 'state')) {
+    if (isApi(node.expression, 'state') || isApi(node.expression, 'evst')) {
       return { base: node, steps: [] };
     }
 
@@ -99,9 +99,7 @@ function sugarAnalysis(checker) {
 
     if (
       !ts.isPropertyAccessExpression(callee) ||
-      !['on', 'subscribe', 'handle', 'extraViews', 'withViews', 'withTasks'].includes(
-        callee.name.text,
-      )
+      !['on', 'state', 'view', 'withTasks'].includes(callee.name.text)
     ) {
       return;
     }
@@ -194,7 +192,7 @@ function sugarAnalysis(checker) {
       stateCollections,
       (node) =>
         ts.isPropertyAccessExpression(node.expression) &&
-        ['subscribe', 'handle'].includes(node.expression.name.text) &&
+        node.expression.name.text === 'state' &&
         value(node.arguments[0]) === factory &&
         !!stateChain(node),
     );
@@ -236,12 +234,7 @@ function sugarAnalysis(checker) {
   }
 
   function isTaskCollection(node) {
-    return (
-      isApi(node.expression, 'tasks') ||
-      (ts.isPropertyAccessExpression(node.expression) &&
-        ['subscribe', 'handle'].includes(node.expression.name.text) &&
-        isApi(node.expression.expression, 'task'))
-    );
+    return isApi(node.expression, 'tasks') || isApi(node.expression, 'task');
   }
 
   function stateHandlerInfo(node) {
@@ -287,7 +280,7 @@ function sugarAnalysis(checker) {
         return [step];
       }
 
-      return ['subscribe', 'handle'].includes(step.expression.name.text)
+      return step.expression.name.text === 'state'
         ? objectValues(returned(step.arguments[0])).filter(
             (handler) => ts.isCallExpression(handler) && !!stateHandlerInfo(handler),
           )

@@ -7,8 +7,8 @@ const { inspectSelector } = require('../src/selectors');
 
 it('recognizes fluent handlers and task subscriptions with alias and namespace imports', () => {
   const source = `
-    import { state as defineState, tasks as defineTasks } from '@evst/ngrx';
-    import * as sugar from '@evst/ngrx';
+    import { state as defineState, tasks as defineTasks } from '@evst/ngrx-store';
+    import * as sugar from '@evst/ngrx-store';
     const base = defineState('books', { loading: false });
     const books = base.on(Events.entered, s => ({...s, loading: true}))
       .on(Events.loaded, Events.failed, s => ({...s, loading: false}));
@@ -38,11 +38,9 @@ it('recognizes fluent handlers and task subscriptions with alias and namespace i
   ).toBe(2);
 });
 
-it.each(['subscribe', 'handle'])(
-  'recognizes named state handlers and task.%s collections',
-  (method) => {
-    const source = `
-    import { state, task } from '@evst/ngrx';
+it.each(['subscribe', 'handle'])('ignores retired EVST %s collections', (method) => {
+  const source = `
+    import { state, task } from '@evst/ngrx-store';
     const books = state('books', { loading: false }).${method}(on => ({
       beginLoading: on(Events.entered, state => ({ ...state, loading: true })),
       finishLoading: on(Events.loaded, Events.failed, state => ({ ...state, loading: false })),
@@ -52,25 +50,19 @@ it.each(['subscribe', 'handle'])(
     }));
   `;
 
-    const registrations = createClassifier('/state.ts', source).registrations;
+  const registrations = createClassifier('/state.ts', source).registrations;
 
-    expect(registrations.map((x) => [x.kind, x.name, source.slice(x.start, x.end)])).toEqual([
-      ['Reducer', 'beginLoading', 'entered'],
-      ['Reducer', 'finishLoading', 'loaded'],
-      ['Reducer', 'finishLoading', 'failed'],
-      ['Effect', 'load', 'entered'],
-    ]);
-  },
-);
+  expect(registrations).toEqual([]);
+});
 
 it('ignores unrelated subscriptions and shadowed EVST factories', () => {
   const source = `
-    import { state, task } from '@evst/ngrx';
+    import { state, task } from '@evst/ngrx-store';
     const unrelated = source$.subscribe(on => ({ ignored: on(Events.entered, s => s) }));
     const other = otherTask.subscribe(on => ({ ignored: on(Events.entered, pipe => pipe()) }));
     function shadow(state, task) {
-      state('fake', {}).subscribe(on => ({ ignored: on(Events.entered, s => s) }));
-      task.subscribe(on => ({ ignored: on(Events.entered, pipe => pipe()) }));
+      state('fake', {}).state(on => ({ ignored: on(Events.entered, s => s) }));
+      task(on => ({ ignored: on(Events.entered, pipe => pipe()) }));
     }
   `;
 
@@ -79,14 +71,14 @@ it('ignores unrelated subscriptions and shadowed EVST factories', () => {
 
 it('follows aliased and block-bodied EVST handler builders', () => {
   const source = `
-    import { state, task } from '@evst/ngrx';
+    import { state, task } from '@evst/ngrx-store';
     const buildStateHandlers = on => {
       const handlers = { begin: on(Events.entered, state => state) };
       return { ...handlers, finish: on(Events.loaded, state => state) };
     };
-    const books = state('books', {}).subscribe(buildStateHandlers);
+    const books = state('books', {}).state(buildStateHandlers);
     const buildTasks = on => ({ load: on(Events.entered, pipe => pipe()) });
-    const jobs = task.subscribe(buildTasks);
+    const jobs = task(buildTasks);
   `;
 
   const registrations = createClassifier('/state.ts', source).registrations;
@@ -100,7 +92,7 @@ it('follows aliased and block-bodied EVST handler builders', () => {
 
 it('follows task outputs, sources, renamed pipes, and dispatch:false without counting discarded values', () => {
   const source = `
-    import { tasks } from '@evst/ngrx';
+    import { tasks } from '@evst/ngrx-store';
     import { map, tap, switchMap, catchError, of } from 'rxjs';
     const jobs = tasks((when) => ({
       load: when(Events.entered, (flow) => flow(
@@ -140,18 +132,18 @@ it('follows task outputs, sources, renamed pipes, and dispatch:false without cou
 });
 
 const state = `
-  import { state as defineState, view as derive } from '@evst/ngrx';
+  import { state as defineState, view as derive } from '@evst/ngrx-store';
   const initial = { ids: [], selectedId: null, loading: false, nested: { title: '' } };
   export const books = defineState('books', initial)
     .on(Events.entered, s => ({ ...s, loading: true }))
     .on(Events.loaded, (s, { ids }) => ({ ...s, ids, loading: false }))
     .on(Events.selected, (s, { id }) => ({ ...s, selectedId: id }))
     .on(Events.title, (s, { title }) => ({ ...s, nested: { ...s.nested, title } }))
-    .withViews(({ ids: allIds, selectedId, nested }) => ({
+    .view(({ ids: allIds, selectedId, nested }) => ({
       selected: derive(allIds, selectedId, (ids, id) => ids.includes(id)),
       title: derive(nested, n => n.title),
     }))
-    .withViews(v => ({ upper: derive(v.title, t => t.toUpperCase()) }));
+    .view(v => ({ upper: derive(v.title, t => t.toUpperCase()) }));
   export const booksViews = books.views;
 `;
 
@@ -197,7 +189,7 @@ it.each([
 
   for (const block of blocks) {
     expect(state.slice(block.start, block.end)).toMatch(/^on\(/);
-    expect(state.slice(block.start, block.end)).not.toContain('.withViews');
+    expect(state.slice(block.start, block.end)).not.toContain('.view');
   }
 
   expect(result.groups[3].children.filter((x) => x.fileName === '/use.ts')).toHaveLength(
@@ -207,10 +199,10 @@ it.each([
 
 it('traces EVST views as selectors', () => {
   const source = `
-    import { state, view } from '@evst/ngrx';
+    import { state, view } from '@evst/ngrx-store';
     const books = state('books', { ids: [] })
       .on(Events.loaded, (current, { ids }) => ({ ...current, ids }))
-      .withViews(({ ids }) => ({ collection: view(ids, value => value) }));
+      .view(({ ids }) => ({ collection: view(ids, value => value) }));
     books.views.collection.signal();
   `;
 
@@ -226,12 +218,12 @@ it('traces EVST views as selectors', () => {
   ).toEqual(['on(Events.loaded)']);
 });
 
-it('traces extra EVST views and named state handlers', () => {
+it('traces derived EVST views and named state handlers', () => {
   const source = `
-    import { state, view } from '@evst/ngrx';
+    import { state, view } from '@evst/ngrx-store';
     const books = state('books', { ids: [] })
-      .extraViews(({ ids }) => ({ collection: view(ids, value => value) }))
-      .subscribe(on => ({ storeBooks: on(Events.loaded, (current, { ids }) => ({ ...current, ids })) }));
+      .view(({ ids }) => ({ collection: view(ids, value => value) }))
+      .state(on => ({ storeBooks: on(Events.loaded, (current, { ids }) => ({ ...current, ids })) }));
     books.views.collection.signal();
   `;
 
@@ -249,14 +241,14 @@ it('traces extra EVST views and named state handlers', () => {
 
 it('traces block-bodied and spread named state handlers', () => {
   const source = `
-    import { state, view } from '@evst/ngrx';
+    import { state, view } from '@evst/ngrx-store';
     const buildHandlers = on => {
       const handlers = { storeBooks: on(Events.loaded, (current, { ids }) => ({ ...current, ids })) };
       return { ...handlers };
     };
     const books = state('books', { ids: [] })
-      .extraViews(({ ids }) => ({ collection: view(ids, value => value) }))
-      .subscribe(buildHandlers);
+      .view(({ ids }) => ({ collection: view(ids, value => value) }))
+      .state(buildHandlers);
     books.views.collection.signal();
   `;
 
@@ -274,7 +266,7 @@ it('traces block-bodied and spread named state handlers', () => {
 it('recognizes EVST event publishers, state handlers, and tasks', () => {
   const source = `
     import { map } from 'rxjs';
-    import { state, tasks } from '@evst/ngrx';
+    import { state, tasks } from '@evst/ngrx-store';
     const books = state('books', { loaded: false })
       .on(Events.loaded, current => ({ ...current, loaded: true }));
     const jobs = tasks(on => ({
@@ -298,7 +290,7 @@ it('recognizes EVST event publishers, state handlers, and tasks', () => {
 
 it('composes standalone views with ordinary NgRx selectors and views from other features', () => {
   const source = `
-    import * as sugar from '@evst/ngrx';
+    import * as sugar from '@evst/ngrx-store';
     import { booksViews } from './state';
     const auth = sugar.state('auth', { user: null });
     const standard = createFeatureSelector('settings');
@@ -324,7 +316,7 @@ it('composes standalone views with ordinary NgRx selectors and views from other 
 });
 
 it('keeps generated view identities separate for two features sharing initial state', () => {
-  const source = `import { state } from '@evst/ngrx'; const initial = { count: 0 };
+  const source = `import { state } from '@evst/ngrx-store'; const initial = { count: 0 };
     const a = state('a', initial); const b = state('b', initial); a.views.count; b.views.count;`;
 
   const files = new Map([['/state.ts', source]]);
@@ -347,7 +339,7 @@ it('does not interpret unrelated state and view APIs as Sugar', () => {
   expect(inspectSelector(files, '/state.ts', source.lastIndexOf('count'))).toBeUndefined();
 });
 
-it.each(['@ngrx-sugar/store', '@ngrx-eventify/store'])(
+it.each(['@evst/ngrx', '@ngrx-sugar/store', '@ngrx-eventify/store'])(
   'does not recognize the retired package %s',
   (packageName) => {
     const source = `import { state } from '${packageName}';
@@ -358,3 +350,82 @@ it.each(['@ngrx-sugar/store', '@ngrx-eventify/store'])(
     expect(inspectSelector(files, '/state.ts', source.lastIndexOf('count'))).toBeUndefined();
   },
 );
+
+it.each([
+  ["import { evst as feature, task as jobs, view } from '@evst/ngrx-store';", 'feature', 'jobs'],
+  [
+    "import * as store from '@evst/ngrx-store'; import { view } from '@evst/ngrx-store';",
+    'store.evst',
+    'store.task',
+  ],
+])('recognizes current EVST counter handlers and task outputs (%s)', (imports, feature, jobs) => {
+  const source = `
+    ${imports}
+    import { map, of, tap } from 'rxjs';
+    const initial = { count: 0 };
+    const counter = ${feature}('counter', initial)
+      .state(on => ({
+        resetToInitial: on(counterActions.resetToInitial, () => initial),
+        restoreSuccess: on(counterActions.restoreSuccess, (state, { count }) => ({ ...state, count })),
+      }))
+      .view(({ count }) => ({ doubled: view(count, value => value * 2) }));
+    const tasks = ${jobs}(on => ({
+      resetCounterPristine: on(counterActions.resetToPristine, pipe => pipe(map(() => {
+        try {
+          const stored = localStorage.getItem('count');
+          if (stored !== null) return counterActions.restoreSuccess({ count: Number(stored) });
+        } catch {}
+        return counterActions.resetToInitial();
+      }))),
+      restoreOnInit: on(() => of(counterActions.restoreSuccess({ count: 1 }))),
+      silent: on(counterActions.save, pipe => pipe(map(() => counterActions.ignored())), { dispatch: false }),
+      discarded: on(counterActions.save, pipe => pipe(tap(() => counterActions.discarded()))),
+    }));
+    counter.views.doubled.signal();
+  `;
+
+  const subscribers = createClassifier('/counter.ts', source).registrations;
+  const publishers = createClassifier('/counter.ts', source, 'publishers').registrations;
+
+  expect(
+    subscribers.map((entry) => [entry.kind, entry.name, source.slice(entry.start, entry.end)]),
+  ).toEqual([
+    ['Reducer', 'resetToInitial', 'resetToInitial'],
+    ['Reducer', 'restoreSuccess', 'restoreSuccess'],
+    ['Effect', 'resetCounterPristine', 'resetToPristine'],
+    ['Effect', 'silent', 'save'],
+    ['Effect', 'discarded', 'save'],
+  ]);
+  expect(publishers.map((entry) => [entry.name, entry.eventName])).toEqual([
+    ['resetCounterPristine', 'counterActions.restoreSuccess'],
+    ['resetCounterPristine', 'counterActions.resetToInitial'],
+    ['restoreOnInit', 'counterActions.restoreSuccess'],
+  ]);
+  const result = inspectSelector(
+    new Map([['/counter.ts', source]]),
+    '/counter.ts',
+    source.lastIndexOf('doubled.signal'),
+  );
+
+  expect(result.groups[1].children).toEqual([{ label: 'counter.count' }]);
+  expect(
+    result.groups[2].children.flatMap((group) => group.children).map((item) => item.label),
+  ).toEqual(['on(counterActions.resetToInitial)', 'on(counterActions.restoreSuccess)']);
+});
+
+it('ignores unrelated and shadowed current EVST factories', () => {
+  const source = `
+    import { evst, task } from '@evst/ngrx-store';
+    import { evst as otherFeature, task as otherTask } from 'other-library';
+    import { map } from 'rxjs';
+    otherFeature('fake', {}).state(on => ({ ignored: on(Events.entered, s => s) }));
+    otherTask(on => ({ ignored: on(Events.entered, pipe => pipe(map(() => Events.loaded()))) }));
+    function shadow(evst, task) {
+      evst('fake', {}).state(on => ({ ignored: on(Events.entered, s => s) }));
+      task(on => ({ ignored: on(Events.entered, pipe => pipe(map(() => Events.loaded()))) }));
+    }
+  `;
+
+  expect(createClassifier('/noise.ts', source).registrations).toEqual([]);
+  expect(createClassifier('/noise.ts', source, 'publishers').registrations).toEqual([]);
+});
