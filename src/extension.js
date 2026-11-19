@@ -1,6 +1,6 @@
 const vscode = require('vscode');
 const { InspectorView, eventKey } = require('./inspector');
-const { createClassifier, isTestFile } = require('./handlers');
+const { createClassifier, eventGroupReferenceOffsets, isTestFile } = require('./handlers');
 const { actionTypeFromHover } = require('./metadata');
 
 async function findEventMetadata(document, position, token) {
@@ -90,12 +90,65 @@ async function findEventReferences(document, position, token, direction = 'subsc
     return [];
   }
 
-  const references =
+  let references =
     (await vscode.commands.executeCommand(
       'vscode.executeReferenceProvider',
       document.uri,
       position,
     )) || [];
+
+  if (direction === 'subscribers') {
+    const referencesByFile = new Map();
+
+    for (const reference of references) {
+      const key = reference.uri.toString();
+      const entries = referencesByFile.get(key) || [];
+
+      entries.push(reference);
+      referencesByFile.set(key, entries);
+    }
+
+    const groupPositions = new Map();
+
+    for (const referencesInFile of referencesByFile.values()) {
+      if (token.isCancellationRequested) {
+        return [];
+      }
+
+      const target = await vscode.workspace.openTextDocument(referencesInFile[0].uri);
+      const offsets = referencesInFile.map((reference) => target.offsetAt(reference.range.start));
+
+      for (const offset of eventGroupReferenceOffsets(
+        target.uri.fsPath,
+        target.getText(),
+        offsets,
+      )) {
+        const groupPosition = target.positionAt(offset);
+        const groupName = target
+          .getText()
+          .slice(offset)
+          .match(/^[\w$]+/)?.[0];
+
+        const key = `${target.uri}:${groupName || offset}`;
+
+        if (!groupPositions.has(key)) {
+          groupPositions.set(key, { document: target, position: groupPosition });
+        }
+      }
+    }
+
+    const groupReferences = await Promise.all(
+      [...groupPositions.values()].map(({ document: target, position: groupPosition }) =>
+        vscode.commands.executeCommand(
+          'vscode.executeReferenceProvider',
+          target.uri,
+          groupPosition,
+        ),
+      ),
+    );
+
+    references = [...references, ...groupReferences.flatMap((found) => found || [])];
+  }
 
   const includeTests = vscode.workspace
     .getConfiguration('ngrxHandlers', document.uri)

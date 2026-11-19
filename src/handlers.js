@@ -21,6 +21,44 @@ function isTestFile(path) {
   );
 }
 
+// TypeScript tracks `Events.login` and `Events` as different symbols. Return
+// owning group tokens so registrations such as `on(Events, ...)` can be found.
+function eventGroupReferenceOffsets(fileName, text, memberOffsets) {
+  const source = ts.createSourceFile(fileName, text, ts.ScriptTarget.Latest, true);
+  const pending = new Set(memberOffsets);
+  const groups = new Set();
+
+  function visit(node) {
+    if (pending.size === 0) {
+      return;
+    }
+
+    if (ts.isPropertyAccessExpression(node)) {
+      const start = node.name.getStart(source);
+      const matches = [...pending].filter((offset) => offset >= start && offset < node.name.end);
+
+      if (matches.length) {
+        const group = unwrap(node.expression);
+        const token = ts.isPropertyAccessExpression(group) ? group.name : group;
+
+        if (ts.isIdentifier(token)) {
+          groups.add(token.getStart(source));
+        }
+
+        matches.forEach((offset) => pending.delete(offset));
+
+        return;
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  }
+
+  visit(source);
+
+  return [...groups];
+}
+
 // Bind a single in-memory file: import symbols and local shadowing are enough
 // to recognize NgRx APIs. Event identity comes from VS Code's reference provider.
 function createClassifier(fileName, text, direction = 'subscribers') {
@@ -654,4 +692,4 @@ function collectPublishers(source, checker, isApi, importedSymbol, sugar, add) {
   visit(source);
 }
 
-module.exports = { createClassifier, isTestFile };
+module.exports = { createClassifier, eventGroupReferenceOffsets, isTestFile };

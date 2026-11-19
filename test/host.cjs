@@ -3,7 +3,7 @@ const path = require('node:path');
 const vscode = require('vscode');
 
 exports.run = async function () {
-  const extension = vscode.extensions.getExtension('local-ngrx-tools.ngrx-navigator');
+  const extension = vscode.extensions.getExtension('fredyang.ngrx-inspector');
 
   assert.ok(extension, 'Extension is discoverable');
   await extension.activate();
@@ -38,7 +38,7 @@ exports.run = async function () {
   for (let attempt = 0; attempt < 30; attempt++) {
     handlers = await findEventReferences(document, position, source.token);
 
-    if (handlers.length === 2) {
+    if (handlers.length === 3) {
       break;
     }
 
@@ -48,6 +48,7 @@ exports.run = async function () {
   assert.deepEqual(
     handlers.map(({ kind, name }) => ({ kind, name })),
     [
+      { kind: 'Effect', name: 'track' },
       { kind: 'Effect', name: 'loginEffect' },
       { kind: 'Reducer', name: 'loginReducer' },
     ],
@@ -72,7 +73,7 @@ exports.run = async function () {
     groups.map((group) => [group.label, provider.getTreeItem(group).description]),
     [
       ['Publishers', '2'],
-      ['Subscribers', '2'],
+      ['Subscribers', '3'],
     ],
   );
   const publisher = provider.getChildren(groups[0])[0];
@@ -148,7 +149,7 @@ exports.run = async function () {
   await config.update('includeTests', true, vscode.ConfigurationTarget.Workspace);
 
   try {
-    assert.equal((await findEventReferences(document, position, source.token)).length, 3);
+    assert.equal((await findEventReferences(document, position, source.token)).length, 4);
   } finally {
     await config.update('includeTests', undefined, vscode.ConfigurationTarget.Workspace);
   }
@@ -165,7 +166,7 @@ exports.run = async function () {
   await vscode.workspace.applyEdit(edit);
   assert.equal(
     (await findEventReferences(document, position, source.token)).length,
-    3,
+    4,
     'Unsaved handlers are included',
   );
   await vscode.window.showTextDocument(effects);

@@ -4,7 +4,8 @@
     "noEmit": true,
     "paths": {
       "@ngrx/effects": ["./ngrx-effects.ts"],
-      "@ngrx/store": ["./ngrx-store.ts"]
+      "@ngrx/store": ["./ngrx-store.ts"],
+      "@evst/ngrx-store": ["./evst-store.ts"]
     }
   },
   "include": ["*.ts"]

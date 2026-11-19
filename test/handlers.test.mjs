@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
 const require = createRequire(import.meta.url);
-const { createClassifier, isTestFile } = require('../src/handlers');
+const { createClassifier, eventGroupReferenceOffsets, isTestFile } = require('../src/handlers');
 const ts = require('typescript');
 
 function marked(code) {
@@ -14,6 +14,22 @@ function marked(code) {
 }
 
 describe('handler classification', () => {
+  it('finds owning event groups for member references', () => {
+    const source = `PageEvents.entered; namespace.ApiEvents.loaded; unrelated;`;
+    const offsets = [
+      source.indexOf('entered'),
+      source.indexOf('loaded'),
+      source.indexOf('unrelated'),
+    ];
+
+    const groups = eventGroupReferenceOffsets('/fixture.ts', source, offsets);
+
+    expect(groups.map((offset) => source.slice(offset).match(/^\w+/)[0])).toEqual([
+      'PageEvents',
+      'ApiEvents',
+    ]);
+  });
+
   it('finds a functional effect', () => {
     expect(
       marked(`import {ofType} from '@ngrx/effects';
@@ -116,10 +132,7 @@ describe('TypeScript reference integration', () => {
       ['auth.effects.ts', 'Effect', 'login'],
       ['auth.state.ts', 'Reducer', 'loginPageReducer'],
     ]) {
-      const url = new URL(
-        `./fixtures/example-app/auth/store/${file}`,
-        import.meta.url,
-      );
+      const url = new URL(`./fixtures/example-app/auth/store/${file}`, import.meta.url);
 
       const text = readFileSync(url, 'utf8');
 
