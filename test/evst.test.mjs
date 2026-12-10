@@ -413,6 +413,39 @@ it.each([
   ).toEqual(['on(counterActions.resetToInitial)', 'on(counterActions.restoreSuccess)']);
 });
 
+it('finds promo validation publishers and subscribers in fluent EVST tasks', () => {
+  const source = `
+    import { evst } from '@evst/ngrx-store';
+    import { of } from 'rxjs';
+    import { switchMap } from 'rxjs/operators';
+    const cart = evst('cart', {})
+      .view(views => ({}))
+      .task(on => ({ init: on(() => of(Events.started())) }))
+      .state(on => ({ applyPromo: on(Events.promoApplied, state => state) }))
+      .task((on, views) => ({
+        validatePromo: on(Events.promoCodeSubmitted, pipe => pipe(switchMap(({ promo }) => {
+          if (!promo) return of(Events.promoRejected());
+          return of(Events.promoApplied({ promo }));
+        }))),
+        silent: on(() => of(Events.ignored()), { dispatch: false }),
+      }));
+    other.task(on => ({ unrelated: on(() => of(Events.unrelated())) }));
+  `;
+
+  const publishers = createClassifier('/cart.ts', source, 'publishers').registrations;
+  const subscribers = createClassifier('/cart.ts', source).registrations;
+
+  expect(publishers.map(({ name, eventName }) => [name, eventName])).toEqual([
+    ['init', 'Events.started'],
+    ['validatePromo', 'Events.promoRejected'],
+    ['validatePromo', 'Events.promoApplied'],
+  ]);
+  expect(subscribers.map(({ kind, name }) => [kind, name])).toEqual([
+    ['Reducer', 'applyPromo'],
+    ['Effect', 'validatePromo'],
+  ]);
+});
+
 it('ignores unrelated and shadowed current EVST factories', () => {
   const source = `
     import { evst, task } from '@evst/ngrx-store';

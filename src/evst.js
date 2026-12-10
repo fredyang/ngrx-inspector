@@ -99,7 +99,7 @@ function sugarAnalysis(checker) {
 
     if (
       !ts.isPropertyAccessExpression(callee) ||
-      !['on', 'state', 'view', 'withTasks'].includes(callee.name.text)
+      !['on', 'state', 'view', 'task', 'withTasks'].includes(callee.name.text)
     ) {
       return;
     }
@@ -234,7 +234,15 @@ function sugarAnalysis(checker) {
   }
 
   function isTaskCollection(node) {
-    return isApi(node.expression, 'tasks') || isApi(node.expression, 'task');
+    const callee = unwrap(node.expression);
+
+    return (
+      isApi(callee, 'tasks') ||
+      isApi(callee, 'task') ||
+      (ts.isPropertyAccessExpression(callee) &&
+        callee.name.text === 'task' &&
+        !!stateChain(callee.expression))
+    );
   }
 
   function stateHandlerInfo(node) {
