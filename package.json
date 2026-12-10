@@ -104,7 +104,8 @@
     "build": "node build.cjs",
     "vscode:prepublish": "npm run build",
     "test": "vitest run --config vitest.config.mjs",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "publish:ovsx": "ovsx publish"
   },
   "dependencies": {
     "typescript": "6.0.3"
@@ -114,6 +115,7 @@
     "@typescript-eslint/parser": "8.70.0",
     "@vscode/vsce": "^3.6.0",
     "eslint": "10.10.0",
+    "ovsx": "^1.4.0",
     "prettier": "3.9.6",
     "vitest": "^4.1.8"
   },
